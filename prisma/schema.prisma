@@ -1,0 +1,146 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CUSTOMER
+  ADMIN
+}
+
+enum BookingStatus {
+  MENUNGGU_KONFIRMASI
+  TERKONFIRMASI
+  SEDANG_DIKERJAKAN
+  SELESAI
+  DIBATALKAN
+}
+
+enum NotificationType {
+  BOOKING_CREATED
+  BOOKING_CONFIRMED
+  BOOKING_IN_PROGRESS
+  BOOKING_COMPLETED
+  BOOKING_CANCELLED
+  BOOKING_STATUS_UPDATED
+}
+
+model User {
+  id           String         @id @default(cuid())
+  name         String
+  email        String         @unique
+  phone        String?
+  password     String         // demo only; store plain/dummy seed value for local prototype
+  role         Role           @default(CUSTOMER)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  vehicles      Vehicle[]
+  bookings      Booking[]      @relation("CustomerBookings")
+  statusLogs    BookingLog[]   @relation("ActorLogs")
+  notifications Notification[]
+
+  @@map("users")
+}
+
+model Vehicle {
+  id        String    @id @default(cuid())
+  userId    String
+  plateNumber String
+  brand     String    @default("Toyota")
+  model     String
+  year      Int?
+  color     String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bookings Booking[]
+
+  @@index([userId])
+  @@unique([userId, plateNumber])
+  @@map("vehicles")
+}
+
+model ServiceType {
+  id              String    @id @default(cuid())
+  name            String    @unique
+  description     String?
+  durationMinutes Int
+  price           Int       // IDR dummy amount
+  slotCapacity    Int       @default(2) // max bookings per time slot for this service type
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  bookings Booking[]
+
+  @@map("service_types")
+}
+
+model Booking {
+  id            String        @id @default(cuid())
+  bookingCode   String        @unique
+  userId        String
+  vehicleId     String
+  serviceTypeId String
+  scheduledDate DateTime      // date portion used for slot day
+  scheduledTime String        // HH:mm slot label, e.g. "09:00"
+  status        BookingStatus @default(MENUNGGU_KONFIRMASI)
+  complaint     String?
+  adminNote     String?
+  cancelledBy   String?       // "CUSTOMER" | "ADMIN" (demo tracking)
+  stall         String?       // assigned service bay, e.g. "Stall 1"
+  mechanic      String?       // assigned mechanic name
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  user        User         @relation("CustomerBookings", fields: [userId], references: [id], onDelete: Cascade)
+  vehicle     Vehicle      @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  serviceType ServiceType  @relation(fields: [serviceTypeId], references: [id], onDelete: Restrict)
+  logs        BookingLog[]
+  notifications Notification[]
+
+  @@index([userId])
+  @@index([serviceTypeId, scheduledDate, scheduledTime])
+  @@index([status])
+  @@map("bookings")
+}
+
+model BookingLog {
+  id         String         @id @default(cuid())
+  bookingId  String
+  actorId    String?
+  fromStatus BookingStatus?
+  toStatus   BookingStatus
+  note       String?
+  createdAt  DateTime       @default(now())
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  actor   User?   @relation("ActorLogs", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([bookingId])
+  @@map("booking_logs")
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  bookingId String?
+  type      NotificationType
+  title     String
+  message   String
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  booking Booking? @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@index([bookingId])
+  @@map("notifications")
+}
